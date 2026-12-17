@@ -1,0 +1,80 @@
+基于上一轮对现有 CLI 项目的分析，我们继续推进项目。
+
+目前计划新增一条独立命令：
+
+cagip socloud deploy-container
+
+该命令通过 SSH 直接连接 SoCloud VM，在远程 VM 上执行Podman 命令，完成应用镜像的部署。
+
+初步考虑新增以下文件：
+
+- src/cli/socloud_container_deploy.py
+- src/services/sshservice.py
+- src/services/containerservice.py
+
+在确定具体技术方案之前，请进一步分析以下问题。
+
+一、CLI Image 运行环境
+
+1. 详细分析 Dockerfile、.gitlab-ci.yml、requirements.txt以及相关构建脚本。
+2. CLI Image 使用什么基础镜像？
+3. 使用什么 Python 版本？
+4. 是否明确安装了 OpenSSH Client？
+5. 是否存在其他 SSH 相关依赖？
+6. CLI Image 中是否明确指定了运行用户？
+7. 如果采用 Paramiko 或系统 SSH + subprocess，分别需要修改哪些文件？
+8. 当前 CLI 是否使用 PyInstaller 打包？新增 Paramiko 是否可能影响现有打包流程？
+
+二、Vault 和身份认证机制
+1. 详细分析 Session.getAuthToken() 的实现。
+2. 详细分析 VaultService.getSecretValue() 的实现。
+3. VaultService 的调用是否依赖 BPC JWT？
+4. 当前 VaultService 是否支持获取多行字符串，例如 PEM 格式的 SSH 私钥？
+5. 现有代码是否存在其他密钥或证书的获取及管理方式？
+6. 如果通过 Vault 获取 SSH 私钥，可以复用哪些现有逻辑？
+7. 是否存在敏感信息被打印到日志中的风险？
+
+三、Artifactory 认证机制
+
+1. 详细分析 JfrogService 的实现。
+2. 当前 JfrogService 是否仅支持普通文件操作？
+3. 是否存在 Docker Registry 或 OCI Registry 的认证逻辑？
+4. 项目中是否存在 docker login、podman login、docker pull 或 podman pull 的相关代码？
+5. 区分 CLI Image 自身的构建认证和目标 VM拉取 Application Image 所需要的认证。
+
+四、部署记录与现有业务约束
+
+1. 详细分析 InfraService.saveApplicationDeployment()。
+2. 该方法需要哪些参数？
+3. 哪些现有命令会调用该方法？
+4. 是否所有部署命令都会记录部署信息？
+5. 根据现有代码，新功能是否有必要复用该方法？
+6. 是否存在与 CAM、SoAPI、AWX 强耦合，致新命令无法独立执行的公共初始化逻辑？
+
+五、新功能架构评估
+
+请根据现有项目的代码组织方式，评估以下结构是否合理：
+
+- socloud_container_deploy.py：Click 参数和流程编排。
+- sshservice.py：SSH 连接和远程命令执行。
+- containerservice.py：Docker/Podman 操作。
+
+请说明：
+1. 是否符合现有项目的设计风格？
+2. 是否存在过度设计？
+3. 更推荐 Paramiko 还是 OpenSSH + subprocess？
+4. 从依赖管理、安全性、维护成本和现有项目兼容性分析。
+5. 哪些问题可以通过当前代码确认？
+6. 哪些问题必须向基础设施团队或项目负责人确认？
+
+要求：
+
+- 全部使用中文回答。
+- 提供具体文件路径、函数名和代码行号。
+- 对关键部分可以展示少量现有源码。
+- 区分已确认的事实、合理推断和未知信息。
+- 不要假设基础镜像中一定存在某个工具。
+- 不要输出任何真实凭证或密钥。
+- 不修改任何文件。
+- 不生成新功能的实现代码。
+- 不执行任何命令或测试。
