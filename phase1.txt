@@ -1,35 +1,91 @@
-现在需要检查现有 CLI Image 的实际运行环境，
-以确定后续 SSH 连接的技术方案。
+当前已经获得一台授权使用的 SoCloud 测试 VM 及其 IP 地址。
 
-请在当前 poc-socloud-deployer 项目的 .gitlab-ci.yml
-中新增一个手动 Job，名称为 check_cli_environment。
+请在现有 .gitlab-ci.yml 中新增一个独立的手动 Job：
+
+check_vm_connectivity
+
+目的：
+验证当前 GitLab Runner 是否能够连接指定测试 VM 的 SSH 端口。
 
 要求：
 
-1. 使用公司现有的 CLI Image，镜像地址由我填写。
-2. 保留现有 simulate_deployment Job 和跨项目调用逻辑。
-3. 检查并输出以下信息：
+1. 使用与 check_cli_environment 相同的 CLI Image 和 Runner tags。
 
-- Python 版本。
-- 操作系统及版本。
-- 当前运行用户名、UID、GID。
-- HOME 目录及其写入权限。
-- /tmp 目录的写入权限。
-- 是否存在 ssh 命令及其版本。
-- 是否存在 ssh-keygen 命令。
-- 是否安装 openssh-client。
-- 是否安装 Paramiko。
-- 是否存在 cagip 命令及其路径。
+2. 通过 GitLab CI/CD 变量读取：
+   - TEST_VM_HOST
+   - TEST_VM_PORT，默认 22
 
-4. 不安装任何软件包。
-5. 不输出敏感信息或全部环境变量。
-6. 不建立 SSH 连接，不进行实际部署。
-7. 某个工具不存在时，打印提示并继续检查。
-8. 支持通过 GitLab Web 页面手动启动检查，
-   同时保持原有跨项目触发行为不变。
-9. 复用现有 Runner tags，注意 CLI Image 的 ENTRYPOINT。
-10. 不在本地执行任何命令或测试。
+3. 使用 Python 标准库 socket.create_connection()
+   检查指定测试 VM 的指定 TCP 端口。
 
-使用中文回答，提供完整修改后的 YAML。
+4. 连接超时时间设置为 5 秒。
 
-第三件事：在 GitLab 上执行检查
+5. 连接成功后立即关闭连接。
+
+6. 区分以下结果：
+   - 连接成功
+   - 连接超时
+   - 连接被拒绝
+   - 地址解析失败
+   - 其他网络错误
+
+7. 成功返回退出码 0，失败返回退出码 1。
+
+8. 使用 when: manual 和 allow_failure: true。
+
+9. 仅检查指定的测试 VM 和 SSH 端口，
+   不进行其他地址或端口探测。
+
+10. 不进行 SSH 身份认证，不传输凭证，
+    不执行远程命令，不安装软件包。
+
+11. 保留现有所有 Job 和跨项目触发行为。
+
+12. 不在本地执行任何命令或测试。
+
+使用中文回答，提供新增 Job 的 YAML。
+
+
+
+我们继续推进 DEV-1325。
+
+已经通过 GitLab CI 实际检查了当前 CLI Image，结果如下：
+
+- Python 3.12.8
+- Alpine Linux
+- 运行用户 appuser
+- HOME 和 /tmp 均可写
+- 未安装 OpenSSH Client
+- 未找到 ssh 和 ssh-keygen
+- Paramiko 不可用
+- cagip 命令存在
+
+目前计划采用 OpenSSH + Python subprocess 实现 SSH 远程连接。
+
+请分析当前 Dockerfile 和 .gitlab-ci.yml，完成以下任务：
+
+1. 检查是否可以在 Dockerfile 中增加：
+   RUN apk add --no-cache openssh-client
+
+2. 确认应该插入的具体位置，保证在 USER appuser 之前执行。
+
+3. 检查项目是否已有 Alpine 内部软件包源、代理、
+   内部 CA 证书或 Artifactory APK 仓库配置。
+
+4. 分析当前 CLI Image 的构建及推送逻辑：
+   - 镜像名称如何生成？
+   - 镜像 Tag 如何生成？
+   - 是否支持从 feature 分支构建测试镜像？
+   - 是否可能覆盖现有正式镜像？
+   - 如何安全地生成一个独立的 DEV-1325 测试镜像？
+
+5. 给出最小修改方案及对应的代码 diff。
+
+要求：
+- 暂时不要修改任何文件。
+- 不修改 requirements.txt。
+- 不改变现有运行用户。
+- 不调整其他无关功能。
+- 不执行本地命令或测试。
+- 不构建或推送镜像。
+- 使用中文回答。
