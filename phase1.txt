@@ -1,13 +1,38 @@
-Accès SSH
-- Comment puis-je obtenir les accès SSH à cette VM (compte, mot de passe ou clé SSH) ?
-- Y a-t-il des habilitations particulières à demander ?
-- Est-ce qu’il existe un mécanisme standard pour gérer les accès SSH depuis une pipeline GitLab CI, notamment via Vault ?
-Podman
-- Podman est-il généralement utilisé en mode rootless ou rootful sur les VM SoCloud ?
-- Faut-il utiliser un compte spécifique pour exécuter les commandes Podman ?
-Artifactory
-- Les VM SoCloud disposent-elles par défaut des ouvertures réseau nécessaires pour accéder à Artifactory ?
-- Comment est généralement gérée l’authentification à Artifactory pour effectuer un podman pull ?
-Aurais-tu des éléments de réponse ou de la documentation sur ces sujets ? Sinon, saurais-tu vers qui je pourrais me tourner ?
+DEV-1325 的 CLI Image 构建及 OpenSSH 安装验证已经成功。
+GitLab Runner 到测试 VM 的 TCP 连通性也已验证成功。
 
-Merci d’avance pour ton aide !
+现在需要生成一个独立的测试 CLI Image，并推送到 Artifactory，
+供 poc-socloud-deployer 项目进行后续 SSH 验证。
+
+请修改 .gitlab-ci.yml：
+
+1. 基于现有 build_and_check_cli_ssh Job，
+   增加测试镜像推送功能。
+
+2. 保留现有构建和环境检查逻辑，
+   只有全部检查通过后才允许推送。
+
+3. 使用独立测试镜像 Tag：
+   ${CLI_VERSION}-dev-1325-${CI_COMMIT_SHORT_SHA}-${CI_JOB_ID}
+
+4. 优先使用现有允许推送的镜像仓库路径，
+   但必须使用上述独立测试 Tag。
+
+5. 禁止覆盖现有正式版本 Tag 和 latest。
+
+6. 仅允许在当前 DEV-1325 开发分支手动触发。
+
+7. 使用 --password-stdin 进行 Registry 认证。
+
+8. 推送完成后输出完整的测试镜像地址，
+   供其他 GitLab 项目引用。
+
+9. 保留 after_script 中的清理机制。
+
+10. 不修改正式镜像构建 Job 的发布逻辑，
+    确保当前开发分支不会执行正式镜像推送。
+
+11. 不修改 Python 源代码。
+12. 不在本地执行任何命令、构建或测试。
+
+请先提供代码 diff，使用中文说明修改内容。
