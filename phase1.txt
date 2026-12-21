@@ -1,78 +1,22 @@
-基于刚才的分析，我们调整一下实现方案。
+Salut XXX,
 
-当前阶段只需要验证 CLI Image 能否成功安装并运行
-OpenSSH Client，暂时不需要推送任何镜像到 Artifactory。
+Dans le cadre du DEV-1325, j’ai demandé une VM de test via PSSIT afin de pouvoir avancer sur le POC de déploiement de conteneurs Podman, en attendant la mise à disposition de la VM de recette pour Alpha.
 
-请完成以下修改。
+J’ai déjà pu valider la connectivité réseau entre notre GitLab Runner et cette VM sur le port SSH, ainsi que l’intégration du client OpenSSH dans notre image CLI.
 
-一、Dockerfile
+Pour la suite, j’aurais quelques questions afin de m’assurer que la solution soit compatible avec nos pratiques et les futurs environnements de recette et de production.
 
-1. 增加：
-   RUN apk add --no-cache openssh-client
+Accès SSH
+- Quel type de compte doit-on utiliser pour se connecter aux VM SoCloud depuis une pipeline GitLab CI ?
+- Quel est le mécanisme d’authentification habituellement utilisé (clé SSH, mot de passe, certificat) ?
+- Comment peut-on obtenir ces accès ? Est-ce qu’on passe par Vault ?
+- Y a-t-il des habilitations spécifiques à demander ?
+Podman
+- Est-ce qu’on prévoit d’utiliser Podman en mode rootless ou rootful ?
+- Est-ce qu’un compte de service spécifique est prévu pour l’exécution des conteneurs ?
+Artifactory
+- Comment est généralement gérée l’authentification à Artifactory depuis les VM SoCloud pour effectuer un podman pull ?
+- Est-ce qu’on dispose d’une image que je pourrais utiliser pour mes tests ?
+Est-ce que tu aurais des éléments de réponse sur ces sujets ou pourrais-tu m’indiquer vers qui je pourrais me tourner ?
 
-2. 尽可能放在复制项目源代码之前，以利用 Docker 构建缓存。
-   如果存在必要的 APK 源或 CA 配置，则放在这些配置之后。
-
-3. 保留现有 USER appuser。
-4. 保留现有 Python 依赖和其他安装逻辑。
-5. 使用法语代码注释，遵循现有项目风格。
-
-二、.gitlab-ci.yml
-
-新增一个独立的临时测试 Job：
-
-build_and_check_cli_ssh
-
-要求：
-
-1. 复用现有构建 Job 的 Docker Image、Runner tags、
-   services、构建上下文及必要的认证方式。
-
-2. 仅允许在当前 DEV-1325 开发分支手动触发。
-   请确认实际分支名称，不要假设分支名。
-   其他分支不创建该测试 Job。
-
-3. 使用独立的本地测试镜像标签，例如：
-
-   cli-ssh-test:${CI_JOB_ID}
-
-4. 使用现有 Dockerfile 构建完整 CLI Image。
-
-5. 构建完成后，使用 docker run --rm 验证：
-
-   - python --version
-   - ssh -V
-   - command -v ssh
-   - command -v ssh-keygen
-   - command -v cagip
-   - 当前运行用户名是否为 appuser
-   - 当前运行 UID 是否非 0
-
-6. 注意处理现有镜像可能存在的 ENTRYPOINT。
-
-7. 如果安装失败、SSH 不可用或运行用户不符合预期，
-   测试 Job 必须失败。
-
-8. 测试结束后清理本次构建的临时镜像，
-   包括测试失败的情况。
-   不要清理其他 Job 的镜像。
-
-9. 不执行 docker push，不发布任何镜像，
-   不修改现有 CLI_VERSION 和 IMAGE_NAME。
-
-10. 不修改现有正式构建和推送 Job 的脚本，
-    但请确保该开发分支不会误触发正式推送 Job。
-
-11. 不使用明文密码作为命令行参数，
-    如需 Docker 登录，使用 --password-stdin。
-
-12. 不修改 requirements.txt。
-    不修改 Python 源代码。
-    不在本地执行任何命令或测试。
-    不进行 Git commit 或 push。
-
-请直接修改 Dockerfile 和 .gitlab-ci.yml，
-然后使用中文展示并解释完整的代码 diff。
-
-如果现有 Runner 无法支持 docker run，
-请明确指出原因并提供替代验证方案。
+Merci d’avance !
