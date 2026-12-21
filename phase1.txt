@@ -1,38 +1,31 @@
-DEV-1325 的 CLI Image 构建及 OpenSSH 安装验证已经成功。
-GitLab Runner 到测试 VM 的 TCP 连通性也已验证成功。
+整体方案确认，可以实施。
 
-现在需要生成一个独立的测试 CLI Image，并推送到 Artifactory，
-供 poc-socloud-deployer 项目进行后续 SSH 验证。
+请在写入文件之前进行以下调整：
 
-请修改 .gitlab-ci.yml：
+1. 简化 TEST_IMAGE 的变量定义，直接使用：
 
-1. 基于现有 build_and_check_cli_ssh Job，
-   增加测试镜像推送功能。
+   TEST_IMAGE: "${ARTIFACTORY_REGISTRY}/${IMAGE_NAME}:${CLI_VERSION}-dev-1325-${CI_COMMIT_SHORT_SHA}-${CI_JOB_ID}"
 
-2. 保留现有构建和环境检查逻辑，
-   只有全部检查通过后才允许推送。
+   删除不必要的 TEST_TAG 嵌套变量。
 
-3. 使用独立测试镜像 Tag：
-   ${CLI_VERSION}-dev-1325-${CI_COMMIT_SHORT_SHA}-${CI_JOB_ID}
+2. 再次检查正式发布 Job
+   build_docker_and_push_on_artifactory 的 rules。
 
-4. 优先使用现有允许推送的镜像仓库路径，
-   但必须使用上述独立测试 Tag。
+   确认当前分支
+   feat/DEV-1325-socloud-container-deployment
+   不会出现正式镜像推送 Job。
 
-5. 禁止覆盖现有正式版本 Tag 和 latest。
+   如果已经存在排除规则，则保持不变。
+   如果不存在，请在原有规则之前增加该分支的排除规则，
+   不影响其他分支原有行为。
 
-6. 仅允许在当前 DEV-1325 开发分支手动触发。
+3. 在 docker push 之前检查 TEST_IMAGE 的实际值，
+   确保 Tag 符合预期的 DEV-1325 测试格式。
+   如果不符合则立即退出，禁止推送。
 
-7. 使用 --password-stdin 进行 Registry 认证。
+4. 确保包含冒号的 echo 命令符合 GitLab CI YAML 语法。
 
-8. 推送完成后输出完整的测试镜像地址，
-   供其他 GitLab 项目引用。
+5. 其他修改保持原方案不变。
 
-9. 保留 after_script 中的清理机制。
-
-10. 不修改正式镜像构建 Job 的发布逻辑，
-    确保当前开发分支不会执行正式镜像推送。
-
-11. 不修改 Python 源代码。
-12. 不在本地执行任何命令、构建或测试。
-
-请先提供代码 diff，使用中文说明修改内容。
+请直接修改 .gitlab-ci.yml 并展示最终 diff。
+不要执行本地测试、Git commit、push 或镜像构建。
