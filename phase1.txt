@@ -1,91 +1,78 @@
-当前已经获得一台授权使用的 SoCloud 测试 VM 及其 IP 地址。
+基于刚才的分析，我们调整一下实现方案。
 
-请在现有 .gitlab-ci.yml 中新增一个独立的手动 Job：
+当前阶段只需要验证 CLI Image 能否成功安装并运行
+OpenSSH Client，暂时不需要推送任何镜像到 Artifactory。
 
-check_vm_connectivity
+请完成以下修改。
 
-目的：
-验证当前 GitLab Runner 是否能够连接指定测试 VM 的 SSH 端口。
+一、Dockerfile
 
-要求：
-
-1. 使用与 check_cli_environment 相同的 CLI Image 和 Runner tags。
-
-2. 通过 GitLab CI/CD 变量读取：
-   - TEST_VM_HOST
-   - TEST_VM_PORT，默认 22
-
-3. 使用 Python 标准库 socket.create_connection()
-   检查指定测试 VM 的指定 TCP 端口。
-
-4. 连接超时时间设置为 5 秒。
-
-5. 连接成功后立即关闭连接。
-
-6. 区分以下结果：
-   - 连接成功
-   - 连接超时
-   - 连接被拒绝
-   - 地址解析失败
-   - 其他网络错误
-
-7. 成功返回退出码 0，失败返回退出码 1。
-
-8. 使用 when: manual 和 allow_failure: true。
-
-9. 仅检查指定的测试 VM 和 SSH 端口，
-   不进行其他地址或端口探测。
-
-10. 不进行 SSH 身份认证，不传输凭证，
-    不执行远程命令，不安装软件包。
-
-11. 保留现有所有 Job 和跨项目触发行为。
-
-12. 不在本地执行任何命令或测试。
-
-使用中文回答，提供新增 Job 的 YAML。
-
-
-
-我们继续推进 DEV-1325。
-
-已经通过 GitLab CI 实际检查了当前 CLI Image，结果如下：
-
-- Python 3.12.8
-- Alpine Linux
-- 运行用户 appuser
-- HOME 和 /tmp 均可写
-- 未安装 OpenSSH Client
-- 未找到 ssh 和 ssh-keygen
-- Paramiko 不可用
-- cagip 命令存在
-
-目前计划采用 OpenSSH + Python subprocess 实现 SSH 远程连接。
-
-请分析当前 Dockerfile 和 .gitlab-ci.yml，完成以下任务：
-
-1. 检查是否可以在 Dockerfile 中增加：
+1. 增加：
    RUN apk add --no-cache openssh-client
 
-2. 确认应该插入的具体位置，保证在 USER appuser 之前执行。
+2. 尽可能放在复制项目源代码之前，以利用 Docker 构建缓存。
+   如果存在必要的 APK 源或 CA 配置，则放在这些配置之后。
 
-3. 检查项目是否已有 Alpine 内部软件包源、代理、
-   内部 CA 证书或 Artifactory APK 仓库配置。
+3. 保留现有 USER appuser。
+4. 保留现有 Python 依赖和其他安装逻辑。
+5. 使用法语代码注释，遵循现有项目风格。
 
-4. 分析当前 CLI Image 的构建及推送逻辑：
-   - 镜像名称如何生成？
-   - 镜像 Tag 如何生成？
-   - 是否支持从 feature 分支构建测试镜像？
-   - 是否可能覆盖现有正式镜像？
-   - 如何安全地生成一个独立的 DEV-1325 测试镜像？
+二、.gitlab-ci.yml
 
-5. 给出最小修改方案及对应的代码 diff。
+新增一个独立的临时测试 Job：
+
+build_and_check_cli_ssh
 
 要求：
-- 暂时不要修改任何文件。
-- 不修改 requirements.txt。
-- 不改变现有运行用户。
-- 不调整其他无关功能。
-- 不执行本地命令或测试。
-- 不构建或推送镜像。
-- 使用中文回答。
+
+1. 复用现有构建 Job 的 Docker Image、Runner tags、
+   services、构建上下文及必要的认证方式。
+
+2. 仅允许在当前 DEV-1325 开发分支手动触发。
+   请确认实际分支名称，不要假设分支名。
+   其他分支不创建该测试 Job。
+
+3. 使用独立的本地测试镜像标签，例如：
+
+   cli-ssh-test:${CI_JOB_ID}
+
+4. 使用现有 Dockerfile 构建完整 CLI Image。
+
+5. 构建完成后，使用 docker run --rm 验证：
+
+   - python --version
+   - ssh -V
+   - command -v ssh
+   - command -v ssh-keygen
+   - command -v cagip
+   - 当前运行用户名是否为 appuser
+   - 当前运行 UID 是否非 0
+
+6. 注意处理现有镜像可能存在的 ENTRYPOINT。
+
+7. 如果安装失败、SSH 不可用或运行用户不符合预期，
+   测试 Job 必须失败。
+
+8. 测试结束后清理本次构建的临时镜像，
+   包括测试失败的情况。
+   不要清理其他 Job 的镜像。
+
+9. 不执行 docker push，不发布任何镜像，
+   不修改现有 CLI_VERSION 和 IMAGE_NAME。
+
+10. 不修改现有正式构建和推送 Job 的脚本，
+    但请确保该开发分支不会误触发正式推送 Job。
+
+11. 不使用明文密码作为命令行参数，
+    如需 Docker 登录，使用 --password-stdin。
+
+12. 不修改 requirements.txt。
+    不修改 Python 源代码。
+    不在本地执行任何命令或测试。
+    不进行 Git commit 或 push。
+
+请直接修改 Dockerfile 和 .gitlab-ci.yml，
+然后使用中文展示并解释完整的代码 diff。
+
+如果现有 Runner 无法支持 docker run，
+请明确指出原因并提供替代验证方案。
