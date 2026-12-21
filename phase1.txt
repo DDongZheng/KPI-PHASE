@@ -1,22 +1,13 @@
-Salut XXX,
-
-Dans le cadre du DEV-1325, j’ai demandé une VM de test via PSSIT afin de pouvoir avancer sur le POC de déploiement de conteneurs Podman, en attendant la mise à disposition de la VM de recette pour Alpha.
-
-J’ai déjà pu valider la connectivité réseau entre notre GitLab Runner et cette VM sur le port SSH, ainsi que l’intégration du client OpenSSH dans notre image CLI.
-
-Pour la suite, j’aurais quelques questions afin de m’assurer que la solution soit compatible avec nos pratiques et les futurs environnements de recette et de production.
-
 Accès SSH
-- Quel type de compte doit-on utiliser pour se connecter aux VM SoCloud depuis une pipeline GitLab CI ?
-- Quel est le mécanisme d’authentification habituellement utilisé (clé SSH, mot de passe, certificat) ?
-- Comment peut-on obtenir ces accès ? Est-ce qu’on passe par Vault ?
-- Y a-t-il des habilitations spécifiques à demander ?
+- Comment puis-je obtenir les accès SSH à cette VM (compte, mot de passe ou clé SSH) ?
+- Y a-t-il des habilitations particulières à demander ?
+- Est-ce qu’il existe un mécanisme standard pour gérer les accès SSH depuis une pipeline GitLab CI, notamment via Vault ?
 Podman
-- Est-ce qu’on prévoit d’utiliser Podman en mode rootless ou rootful ?
-- Est-ce qu’un compte de service spécifique est prévu pour l’exécution des conteneurs ?
+- Podman est-il généralement utilisé en mode rootless ou rootful sur les VM SoCloud ?
+- Faut-il utiliser un compte spécifique pour exécuter les commandes Podman ?
 Artifactory
-- Comment est généralement gérée l’authentification à Artifactory depuis les VM SoCloud pour effectuer un podman pull ?
-- Est-ce qu’on dispose d’une image que je pourrais utiliser pour mes tests ?
-Est-ce que tu aurais des éléments de réponse sur ces sujets ou pourrais-tu m’indiquer vers qui je pourrais me tourner ?
+- Les VM SoCloud disposent-elles par défaut des ouvertures réseau nécessaires pour accéder à Artifactory ?
+- Comment est généralement gérée l’authentification à Artifactory pour effectuer un podman pull ?
+Aurais-tu des éléments de réponse ou de la documentation sur ces sujets ? Sinon, saurais-tu vers qui je pourrais me tourner ?
 
-Merci d’avance !
+Merci d’avance pour ton aide !
