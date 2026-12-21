@@ -1,31 +1,29 @@
-整体方案确认，可以实施。
+测试 CLI Image 已成功构建并推送到 Artifactory，
+该镜像已经包含 OpenSSH Client。
 
-请在写入文件之前进行以下调整：
+现在需要使用新镜像重新验证 POC 环境。
 
-1. 简化 TEST_IMAGE 的变量定义，直接使用：
+请修改 .gitlab-ci.yml：
 
-   TEST_IMAGE: "${ARTIFACTORY_REGISTRY}/${IMAGE_NAME}:${CLI_VERSION}-dev-1325-${CI_COMMIT_SHORT_SHA}-${CI_JOB_ID}"
+1. 定义统一的 CLI_IMAGE 变量，值为：
+   <在这里粘贴测试镜像完整地址>
 
-   删除不必要的 TEST_TAG 嵌套变量。
+2. 以下两个 Job 使用该变量作为运行镜像：
+   - check_cli_environment
+   - check_vm_connectivity
 
-2. 再次检查正式发布 Job
-   build_docker_and_push_on_artifactory 的 rules。
+3. 保留现有 Runner tags、ENTRYPOINT 配置、
+   rules 和其他执行逻辑。
 
-   确认当前分支
-   feat/DEV-1325-socloud-container-deployment
-   不会出现正式镜像推送 Job。
+4. 在 check_cli_environment 中，
+   将 ssh 和 ssh-keygen 缺失的情况由警告改为失败。
 
-   如果已经存在排除规则，则保持不变。
-   如果不存在，请在原有规则之前增加该分支的排除规则，
-   不影响其他分支原有行为。
+5. Paramiko 不再作为必需依赖。
 
-3. 在 docker push 之前检查 TEST_IMAGE 的实际值，
-   确保 Tag 符合预期的 DEV-1325 测试格式。
-   如果不符合则立即退出，禁止推送。
+6. 暂时不要修改 simulate_deployment Job。
 
-4. 确保包含冒号的 echo 命令符合 GitLab CI YAML 语法。
+7. 不进行 SSH 身份认证或远程命令执行。
 
-5. 其他修改保持原方案不变。
+8. 不在本地执行任何命令或测试。
 
-请直接修改 .gitlab-ci.yml 并展示最终 diff。
-不要执行本地测试、Git commit、push 或镜像构建。
+直接修改文件并展示最终 diff，使用中文回答。
