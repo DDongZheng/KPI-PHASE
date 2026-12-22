@@ -1,169 +1,93 @@
-我们现在正式进入 DEV-1331 的 PodmanService 开发阶段。
+整体设计确认，可以正式写入
+src/services/podmanservice.py。
 
-原现状分析 Ticket DEV-1325 已经关闭。
-当前开发分支为：
-feat/DEV-1331-socloud-container-deployment
+请在写入之前完成以下调整。
 
-项目背景：
+1. getContainerExitCode()
 
-- Python CLI 运行于 GitLab Runner 的 CLI Image 中。
-- 使用 OpenSSH + Python subprocess 连接 SoCloud VM。
-- 生产环境仅支持 Podman。
-- 使用 SSH 登录账号直接执行 Podman。
-- 当前尚未确认 Rootless 或 Rootful。
-- SSH 凭证管理方案仍在等待确认。
-- SSHService 已经完成初步开发、镜像打包及模块导入验证。
-- 暂时不进行单元测试。
+调整判断顺序：
 
-本次目标是开发 PodmanService 的第一部分，
-仅实现 Podman 环境检查和只读查询功能。
+- 优先调用 getContainerStatus(inspect_info)，
+  确保 State.Status 存在且合法。
+- 如果 Status 不是 exited，直接返回 None，
+  不要求 ExitCode 字段必须存在。
+- 仅在 Status 为 exited 时读取并校验 ExitCode。
+- ExitCode 必须是整数，不允许 bool。
+- 如果已退出容器缺少合法 ExitCode，抛出 PodmanError。
 
-一、现有代码分析
+2. inspectContainer()
 
-请先阅读：
+podman container inspect 默认返回 JSON 数组，
+因此移除该命令中的 --format json。
 
-- src/services/sshservice.py
-- src/utils/logger.py
-- src/services/ 目录下其他已有服务类
+保留现有 JSON 解析和结构校验。
 
-重点确认 SSHService.execute() 的实际接口、
-返回类型及异常处理机制。
+isRootless() 中的 podman info --format json 保持不变。
 
-二、文件范围
+3. 镜像名称校验
 
-仅新增：
+在现有字符校验基础上，适当拒绝明显非法的镜像引用：
 
-src/services/podmanservice.py
+- 连续的斜杠。
+- 空 Tag。
+- 空仓库路径段。
+- 多余或不完整的 Digest 分隔符。
 
-三、设计要求
+保留对以下格式的支持：
 
-1. 创建 PodmanService 类。
-2. 通过构造函数接收已经初始化的 SSHService 实例。
-3. 所有远程命令统一通过 SSHService.execute() 执行。
-4. 不直接使用 subprocess。
-5. 不重复实现 SSH 连接逻辑。
-6. 不负责 Vault、SSH 凭证或 Registry 认证。
-7. 不使用 sudo，不主动切换远程用户。
-8. 不引入新的 Python 第三方依赖。
-9. 遵循现有项目的命名方式和日志规范。
-10. 保持代码简单，避免过度设计。
+- Registry 域名。
+- Registry 端口。
+- 多级仓库路径。
+- 镜像 Tag。
+- sha256 Digest。
 
-四、需要实现的功能
+不要引入第三方依赖，也不需要自行实现完整 OCI 解析器。
 
-1. getVersion()
+4. 类型标注
 
-获取远程 Podman 版本。
-返回非空版本字符串。
-如果 Podman 不可用或输出异常，应明确抛出异常。
+将 _runPodman 和 _existsCheck 中的 args: list
+调整为 args: list[str]。
 
-2. isRootless()
+5. 方法组织
 
-通过 podman info 的结构化输出获取运行模式。
-返回 bool 类型。
-不要根据 SSH 用户名或 UID 主观推断运行模式。
-如果字段不存在或解析失败，不得默认返回 False。
+保留现有的方法划分：
 
-3. imageExists(image)
+- getVersion()
+- isRootless()
+- imageExists()
+- containerExists()
+- inspectContainer()
+- getContainerStatus()
+- getContainerExitCode()
 
-通过 podman image exists 检查目标 VM 当前用户的
-本地镜像存储中是否存在指定镜像。
+保留现有私有方法及其复用逻辑。
+不要合并 getContainerStatus 和 getContainerExitCode。
 
-返回码处理：
-- 0：True。
-- 1：False。
-- 125：抛出异常。
-- 其他非预期返回码：抛出异常。
+6. 保留现有设计
 
-注意 SSHService 对非零退出码的现有处理方式。
-
-4. containerExists(container_name)
-
-通过 podman container exists 检查容器是否存在。
-
-返回码处理与 imageExists 相同。
-
-5. inspectContainer(container_name)
-
-通过 podman container inspect 获取容器信息。
-
-使用 Python 标准库 json 解析结构化输出。
-
-- 正确处理 JSON 数组。
-- 检查返回结构是否符合预期。
-- 返回单个容器的信息字典。
-- 处理空结果、非法 JSON 和异常数据结构。
-- 不直接输出完整 inspect 内容。
-
-6. getContainerStatus()
-
-从已有 inspect 结果中获取 State.Status。
-
-7. getContainerExitCode()
-
-从已有 inspect 结果中获取 State.ExitCode。
-
-对于尚未结束的容器，不应将默认退出码 0
-直接解释为应用执行成功。
-
-状态和退出码查询应尽可能复用同一次 inspect 结果，
-避免重复 SSH 调用。
-
-五、参数及安全要求
-
-- 校验镜像名称和容器名称。
-- 拒绝空值及以连字符开头的非法参数。
-- 考虑内部 Registry 地址、端口、子路径及镜像 Tag。
-- 不硬编码真实 Registry、VM 地址、用户名和凭证。
-- 固定使用 podman 作为可执行程序。
-- 所有命令使用参数列表。
-- 不允许调用方直接提供任意 Shell 命令。
-- 不重复执行 SSHService 已完成的 Shell 转义。
-- 不记录完整 inspect JSON、敏感 stdout 或 stderr。
-
-六、异常处理
-
+- 通过构造函数注入 SSHService。
+- 统一使用 SSHService.execute()。
+- 不直接调用 subprocess。
+- 不使用 sudo。
+- 不重复执行 Shell 转义。
 - 保留 SSHConnectionError 和 SSHTimeoutError 的原有语义。
-- 根据不同 Podman 命令处理 SSHCommandError。
-- 仅在 exists 类命令返回码为 1 时返回 False。
-- 不要将连接失败、权限异常及存储异常误判为资源不存在。
-- 根据需要定义简单的 PodmanError。
-- 不调用 sys.exit()。
-- 不实现自动重试。
-- 不根据英文 stderr 进行脆弱的字符串匹配。
+- exists 命令仅在返回码为 1 时返回 False。
+- 不输出原始 JSON、stdout、stderr 或敏感参数。
+- 保持当前 PodmanError 异常设计。
 
-七、本次暂不实现
+7. 开发范围
 
-- podman login
-- podman pull
-- podman run
-- podman create
-- podman start
-- podman stop
-- podman rm
-- Volume 和 NAS 挂载
-- 环境变量注入
-- Vault 集成
-- Click 命令注册
-- 单元测试
+本次仅新增 src/services/podmanservice.py。
 
-八、输出要求
-
-请先给出：
-
-1. PodmanService 的类设计及方法签名。
-2. 完整 Python 源代码建议。
-3. 各方法对应的 Podman 命令。
-4. 返回值及异常处理说明。
-5. 与现有 SSHService 的调用关系。
-6. 需要后续在真实 VM 上确认的 Podman 版本兼容性问题。
-
-如果部分方法可以合理合并，请提出建议。
-
-使用中文回答。
-代码注释和 docstring 使用法语。
-
-本轮仅展示代码，不写入文件。
+不修改 SSHService。
+不修改 Dockerfile。
+不修改 .gitlab-ci.yml。
+不修改 requirements.txt。
+不实现 login、pull、run、stop、rm 等操作。
+不进行单元测试。
 不执行本地命令或测试。
 不建立 SSH 连接。
-不修改其他文件。
 不进行 Git commit 或 push。
+
+请直接写入文件，并展示最终完整代码和修改说明。
+使用中文回答，代码注释和 docstring 使用法语。
