@@ -1,61 +1,23 @@
-继续 DEV-1331。
+check_cli_services Job 已成功运行，但 GitLab CI 日志中仅显示：
 
-目前 SSHService 和 PodmanService 均已完成初步开发，
-并已重新构建包含这两个模块的测试 CLI Image。
+[OK] file exists: .../sshservice.py
+[OK] file exists: .../podmanservice.py
 
-请修改 poc-socloud-deployer 项目的 .gitlab-ci.yml。
+随后直接显示 Job succeeded。
 
-1. 将 CLI_IMAGE 更新为：
+请检查当前 .gitlab-ci.yml 中 check_cli_services 的完整实现：
 
-   <粘贴新的测试镜像完整地址>
+1. Python 导入检查是否实际执行？
+2. 是否存在提前 exit 0，导致后续检查被跳过？
+3. 是否存在 YAML 缩进或 heredoc 问题？
+4. 是否实际检查了 SSHService、PodmanService、PodmanError 的导入？
+5. 是否实际检查了 PodmanService 的七个公开方法？
+6. 任意检查失败是否会使 Job 失败？
 
-2. 将现有 check_ssh_service Job 重命名为：
+确保每项验证成功后都有明确的 [OK] 日志。
 
-   check_cli_services
+不实例化任何 Service，不使用 mock，不创建临时文件，
+不建立 SSH 连接，不执行 Podman 命令。
 
-3. 保留现有 SSHService 文件存在性及模块导入检查。
-
-4. 增加 PodmanService 的检查：
-
-   - 确认以下文件存在：
-     $CLI_PROJECT_PATH/src/services/podmanservice.py
-
-   - 复用已经验证成功的 PYTHONPATH 配置。
-
-   - 验证可以导入：
-     PodmanService
-     PodmanError
-
-   - 验证 PodmanService 存在以下可调用方法：
-
-     getVersion
-     isRootless
-     imageExists
-     containerExists
-     inspectContainer
-     getContainerStatus
-     getContainerExitCode
-
-5. 确认实际导入的 SSHService 和 PodmanService
-   均来自 CLI Image 的 $CLI_PROJECT_PATH/src/services/
-   目录。
-
-6. 文件不存在、模块导入失败或必要方法缺失时，
-   Job 必须失败。
-
-7. 保留当前 Runner tags、ENTRYPOINT、
-   手动触发规则及其他已有 Job。
-
-8. 不实例化 SSHService 或 PodmanService。
-   不创建临时文件。
-   不使用模拟参数。
-   不建立真实 SSH 连接。
-   不执行任何 Podman 命令。
-   不进行单元测试。
-
-9. 不安装新依赖，不输出敏感环境变量。
-
-仅修改 .gitlab-ci.yml。
-不执行本地命令、测试、commit 或 push。
-
-请直接修改并展示完整 diff，使用中文说明。
+先分析原因并展示建议修改的 diff，
+暂时不要修改文件或执行命令。
