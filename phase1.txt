@@ -1,93 +1,169 @@
-整体设计确认，可以在以下调整完成后直接写入
-src/services/sshservice.py。
+我们现在正式进入 DEV-1331 的 PodmanService 开发阶段。
 
-1. 关于 -F /dev/null
+原现状分析 Ticket DEV-1325 已经关闭。
+当前开发分支为：
+feat/DEV-1331-socloud-container-deployment
 
-暂时移除该选项。
+项目背景：
 
-当前尚未确认公司环境是否存在必须遵循的系统级 SSH 配置，
-因此先保留默认 SSH 配置文件的读取行为。
+- Python CLI 运行于 GitLab Runner 的 CLI Image 中。
+- 使用 OpenSSH + Python subprocess 连接 SoCloud VM。
+- 生产环境仅支持 Podman。
+- 使用 SSH 登录账号直接执行 Podman。
+- 当前尚未确认 Rootless 或 Rootful。
+- SSH 凭证管理方案仍在等待确认。
+- SSHService 已经完成初步开发、镜像打包及模块导入验证。
+- 暂时不进行单元测试。
 
-继续显式设置：
-- BatchMode=yes
-- StrictHostKeyChecking=yes
-- UserKnownHostsFile
-- ConnectTimeout
-- IdentitiesOnly=yes（提供私钥时）
-- 禁止分配伪终端
+本次目标是开发 PodmanService 的第一部分，
+仅实现 Podman 环境检查和只读查询功能。
 
-2. 关于文件路径
+一、现有代码分析
 
-接受 known_hosts_path 和 private_key_path
-禁止空白字符及 % 的限制。
+请先阅读：
 
-保留现有文件存在性校验。
-private_key_path 仅在值为 None 时视为未提供，
-如果传入空字符串则应校验失败。
+- src/services/sshservice.py
+- src/utils/logger.py
+- src/services/ 目录下其他已有服务类
 
-3. Logger 兼容性
+重点确认 SSHService.execute() 的实际接口、
+返回类型及异常处理机制。
 
-检查 src/utils/logger.py 中是否实际存在 debug() 方法。
+二、文件范围
 
-如果不存在，请删除该 debug 日志，
-不要为了 SSHService 修改公共 Logger。
+仅新增：
 
-避免记录完整远程命令和敏感参数。
+src/services/podmanservice.py
 
-4. Host 校验
+三、设计要求
 
-当前 HOST_PATTERN 只能限制字符范围。
+1. 创建 PodmanService 类。
+2. 通过构造函数接收已经初始化的 SSHService 实例。
+3. 所有远程命令统一通过 SSHService.execute() 执行。
+4. 不直接使用 subprocess。
+5. 不重复实现 SSH 连接逻辑。
+6. 不负责 Vault、SSH 凭证或 Registry 认证。
+7. 不使用 sudo，不主动切换远程用户。
+8. 不引入新的 Python 第三方依赖。
+9. 遵循现有项目的命名方式和日志规范。
+10. 保持代码简单，避免过度设计。
 
-请使用 Python 标准库 ipaddress 校验 IPv4 地址，
-使用合理的 DNS 标签规则校验 FQDN。
+四、需要实现的功能
 
-拒绝非法数字 IP、连续的点、
-标签首尾的连字符以及其他非法格式。
+1. getVersion()
 
-暂时不需要支持 IPv6。
+获取远程 Podman 版本。
+返回非空版本字符串。
+如果 Podman 不可用或输出异常，应明确抛出异常。
 
-5. 异常信息保护
+2. isRootless()
 
-注意 subprocess.TimeoutExpired 原始异常可能包含完整命令。
+通过 podman info 的结构化输出获取运行模式。
+返回 bool 类型。
+不要根据 SSH 用户名或 UID 主观推断运行模式。
+如果字段不存在或解析失败，不得默认返回 False。
 
-对于可能暴露敏感信息的原始异常，
-请使用经过脱敏的自定义异常，并通过 from None
-避免默认 traceback 输出原始命令。
+3. imageExists(image)
 
-6. subprocess 标准输入
+通过 podman image exists 检查目标 VM 当前用户的
+本地镜像存储中是否存在指定镜像。
 
-在 subprocess.run() 中增加：
+返回码处理：
+- 0：True。
+- 1：False。
+- 125：抛出异常。
+- 其他非预期返回码：抛出异常。
 
-stdin=subprocess.DEVNULL
+注意 SSHService 对非零退出码的现有处理方式。
 
-当前阶段不需要任何交互式输入。
+4. containerExists(container_name)
 
-7. 返回码处理
+通过 podman container exists 检查容器是否存在。
 
-增加对 result.returncode < 0 的处理，
-表示本地 SSH 进程被信号终止，
-不要归类为远程命令执行失败。
+返回码处理与 imageExists 相同。
 
-保持现有 255 返回码处理逻辑，
-并保留其存在歧义的说明。
+5. inspectContainer(container_name)
 
-8. 代码质量
+通过 podman container inspect 获取容器信息。
 
-- 统一 execute 和 _validateCommand 的参数类型标注。
-- 为 SSHService 和 execute 添加简洁的法语 docstring。
-- 保持代码简单，避免过度设计。
-- 保留现有 SSH 专用异常继承结构。
-- 保留 shlex.join() 的远程参数转义。
-- 不新增第三方依赖。
+使用 Python 标准库 json 解析结构化输出。
 
-本次仅新增 src/services/sshservice.py。
+- 正确处理 JSON 数组。
+- 检查返回结构是否符合预期。
+- 返回单个容器的信息字典。
+- 处理空结果、非法 JSON 和异常数据结构。
+- 不直接输出完整 inspect 内容。
 
-暂时不修改其他文件。
-不集成 Vault、Podman 或 Click。
-不编写单元测试。
-不执行本地命令或测试。
-不建立真实 SSH 连接。
-不进行 Git commit 或 push。
+6. getContainerStatus()
 
-请直接写入文件，并展示最终完整代码及修改说明。
+从已有 inspect 结果中获取 State.Status。
+
+7. getContainerExitCode()
+
+从已有 inspect 结果中获取 State.ExitCode。
+
+对于尚未结束的容器，不应将默认退出码 0
+直接解释为应用执行成功。
+
+状态和退出码查询应尽可能复用同一次 inspect 结果，
+避免重复 SSH 调用。
+
+五、参数及安全要求
+
+- 校验镜像名称和容器名称。
+- 拒绝空值及以连字符开头的非法参数。
+- 考虑内部 Registry 地址、端口、子路径及镜像 Tag。
+- 不硬编码真实 Registry、VM 地址、用户名和凭证。
+- 固定使用 podman 作为可执行程序。
+- 所有命令使用参数列表。
+- 不允许调用方直接提供任意 Shell 命令。
+- 不重复执行 SSHService 已完成的 Shell 转义。
+- 不记录完整 inspect JSON、敏感 stdout 或 stderr。
+
+六、异常处理
+
+- 保留 SSHConnectionError 和 SSHTimeoutError 的原有语义。
+- 根据不同 Podman 命令处理 SSHCommandError。
+- 仅在 exists 类命令返回码为 1 时返回 False。
+- 不要将连接失败、权限异常及存储异常误判为资源不存在。
+- 根据需要定义简单的 PodmanError。
+- 不调用 sys.exit()。
+- 不实现自动重试。
+- 不根据英文 stderr 进行脆弱的字符串匹配。
+
+七、本次暂不实现
+
+- podman login
+- podman pull
+- podman run
+- podman create
+- podman start
+- podman stop
+- podman rm
+- Volume 和 NAS 挂载
+- 环境变量注入
+- Vault 集成
+- Click 命令注册
+- 单元测试
+
+八、输出要求
+
+请先给出：
+
+1. PodmanService 的类设计及方法签名。
+2. 完整 Python 源代码建议。
+3. 各方法对应的 Podman 命令。
+4. 返回值及异常处理说明。
+5. 与现有 SSHService 的调用关系。
+6. 需要后续在真实 VM 上确认的 Podman 版本兼容性问题。
+
+如果部分方法可以合理合并，请提出建议。
+
 使用中文回答。
+代码注释和 docstring 使用法语。
+
+本轮仅展示代码，不写入文件。
+不执行本地命令或测试。
+不建立 SSH 连接。
+不修改其他文件。
+不进行 Git commit 或 push。
