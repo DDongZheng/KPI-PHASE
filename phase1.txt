@@ -1,93 +1,61 @@
-整体设计确认，可以正式写入
-src/services/podmanservice.py。
+继续 DEV-1331。
 
-请在写入之前完成以下调整。
+目前 SSHService 和 PodmanService 均已完成初步开发，
+并已重新构建包含这两个模块的测试 CLI Image。
 
-1. getContainerExitCode()
+请修改 poc-socloud-deployer 项目的 .gitlab-ci.yml。
 
-调整判断顺序：
+1. 将 CLI_IMAGE 更新为：
 
-- 优先调用 getContainerStatus(inspect_info)，
-  确保 State.Status 存在且合法。
-- 如果 Status 不是 exited，直接返回 None，
-  不要求 ExitCode 字段必须存在。
-- 仅在 Status 为 exited 时读取并校验 ExitCode。
-- ExitCode 必须是整数，不允许 bool。
-- 如果已退出容器缺少合法 ExitCode，抛出 PodmanError。
+   <粘贴新的测试镜像完整地址>
 
-2. inspectContainer()
+2. 将现有 check_ssh_service Job 重命名为：
 
-podman container inspect 默认返回 JSON 数组，
-因此移除该命令中的 --format json。
+   check_cli_services
 
-保留现有 JSON 解析和结构校验。
+3. 保留现有 SSHService 文件存在性及模块导入检查。
 
-isRootless() 中的 podman info --format json 保持不变。
+4. 增加 PodmanService 的检查：
 
-3. 镜像名称校验
+   - 确认以下文件存在：
+     $CLI_PROJECT_PATH/src/services/podmanservice.py
 
-在现有字符校验基础上，适当拒绝明显非法的镜像引用：
+   - 复用已经验证成功的 PYTHONPATH 配置。
 
-- 连续的斜杠。
-- 空 Tag。
-- 空仓库路径段。
-- 多余或不完整的 Digest 分隔符。
+   - 验证可以导入：
+     PodmanService
+     PodmanError
 
-保留对以下格式的支持：
+   - 验证 PodmanService 存在以下可调用方法：
 
-- Registry 域名。
-- Registry 端口。
-- 多级仓库路径。
-- 镜像 Tag。
-- sha256 Digest。
+     getVersion
+     isRootless
+     imageExists
+     containerExists
+     inspectContainer
+     getContainerStatus
+     getContainerExitCode
 
-不要引入第三方依赖，也不需要自行实现完整 OCI 解析器。
+5. 确认实际导入的 SSHService 和 PodmanService
+   均来自 CLI Image 的 $CLI_PROJECT_PATH/src/services/
+   目录。
 
-4. 类型标注
+6. 文件不存在、模块导入失败或必要方法缺失时，
+   Job 必须失败。
 
-将 _runPodman 和 _existsCheck 中的 args: list
-调整为 args: list[str]。
+7. 保留当前 Runner tags、ENTRYPOINT、
+   手动触发规则及其他已有 Job。
 
-5. 方法组织
+8. 不实例化 SSHService 或 PodmanService。
+   不创建临时文件。
+   不使用模拟参数。
+   不建立真实 SSH 连接。
+   不执行任何 Podman 命令。
+   不进行单元测试。
 
-保留现有的方法划分：
+9. 不安装新依赖，不输出敏感环境变量。
 
-- getVersion()
-- isRootless()
-- imageExists()
-- containerExists()
-- inspectContainer()
-- getContainerStatus()
-- getContainerExitCode()
+仅修改 .gitlab-ci.yml。
+不执行本地命令、测试、commit 或 push。
 
-保留现有私有方法及其复用逻辑。
-不要合并 getContainerStatus 和 getContainerExitCode。
-
-6. 保留现有设计
-
-- 通过构造函数注入 SSHService。
-- 统一使用 SSHService.execute()。
-- 不直接调用 subprocess。
-- 不使用 sudo。
-- 不重复执行 Shell 转义。
-- 保留 SSHConnectionError 和 SSHTimeoutError 的原有语义。
-- exists 命令仅在返回码为 1 时返回 False。
-- 不输出原始 JSON、stdout、stderr 或敏感参数。
-- 保持当前 PodmanError 异常设计。
-
-7. 开发范围
-
-本次仅新增 src/services/podmanservice.py。
-
-不修改 SSHService。
-不修改 Dockerfile。
-不修改 .gitlab-ci.yml。
-不修改 requirements.txt。
-不实现 login、pull、run、stop、rm 等操作。
-不进行单元测试。
-不执行本地命令或测试。
-不建立 SSH 连接。
-不进行 Git commit 或 push。
-
-请直接写入文件，并展示最终完整代码和修改说明。
-使用中文回答，代码注释和 docstring 使用法语。
+请直接修改并展示完整 diff，使用中文说明。
