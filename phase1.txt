@@ -1,79 +1,72 @@
-现在进入 DEV-1331 的下一阶段，开发 Application Image 管理功能。
+确认整体设计方案，请按照以下调整直接写入
+src/services/podmanservice.py。
 
-当前分支：
-feat/DEV-1331-socloud-container-deployment
+1. pullImage()
 
-已有进展：
-- SSHService 已完成初步开发。
-- PodmanService 已实现七个只读公开方法。
-- 两个 Service 均已成功打包进 CLI Image。
-- GitLab CI 已验证模块导入、来源路径及公开方法的可调用性。
-- 尚未获得真实 SSH 权限。
-- Artifactory 认证方式尚未确定。
+保留现有设计：
+- 默认 timeout 为 300 秒。
+- 保留 _validatePullReference()。
+- 保留 _validateTimeout()。
+- 使用 SSHService.execute() 间接执行。
+- 返回 None。
 
-请先阅读：
-- src/services/sshservice.py
-- src/services/podmanservice.py
-- src/utils/logger.py
+将 Podman 命令参数调整为：
 
-在现有 PodmanService 基础上设计以下功能。
+["pull", "--quiet", "--tls-verify=true", reference]
 
-1. pullImage(image: str, timeout: int = 300) -> None
+不增加 Python 层面的自动重试。
+暂不指定 --retry 参数，保留 Podman 自身默认行为。
 
-- 通过 SSHService.execute() 在远程 VM 执行 podman pull。
-- 复用现有镜像名称校验。
-- 分析是否需要为 pull 增加更严格的镜像引用校验，
-  要求完整 Registry 地址和明确的 Tag 或 Digest。
+2. inspectImage()
+
+保留当前设计，使用 podman image inspect，
+复用 _parseSingleInspect()。
+
+3. getImageDigest()
+
+简化当前实现，暂时删除 RepoDigests 回退逻辑。
+
+原因是 Podman 的 RepoDigests 可能合法地包含多个不同的
+Digest，包括同一仓库对应的多个 Digest，
+不能简单认定为异常。
+
+具体要求：
+- 保留 Optional[str] 返回类型。
+- 校验 inspect_info 必须为 dict。
+- 仅读取 Digest 字段。
+- 字段缺失、值为 None 或空字符串时返回 None。
+- 非字符串类型或格式非法时抛出 PodmanError。
+- 复用 IMAGE_DIGEST_PATTERN。
+- 不使用 Id 替代 Digest。
+- 不执行额外 SSH 命令。
+- docstring 准确描述读取的是本地 inspect 返回的 Digest，
+  不承诺其一定对应指定 Registry 的远程 Digest。
+
+4. 其他修改
+
+- 保留 _runPodman() 的 timeout 扩展。
+- 保留 _parseSingleInspect()，
+  由 inspectContainer() 和 inspectImage() 共用。
+- 保留 _validatePullReference() 的严格校验。
+- 必须提供明确的 Registry 和 Tag 或 Digest。
+- 确认 Registry 端口范围为 1 到 65535。
 - 不硬编码公司 Registry 地址。
-- 支持自定义超时时间。
-- 不使用 sudo。
-- 不关闭 TLS 验证。
-- 不实现 Registry 登录或凭证管理。
-- 不增加应用层自动重试。
-- 不记录完整命令、stdout、stderr 或敏感信息。
+- 保留 _validateTimeout()，暂不增加超时上限。
+- 更新 PodmanService 类的 docstring，
+  因为现在已经包含镜像拉取功能，不再是纯只读服务。
 
-2. inspectImage(image: str) -> Dict[str, Any]
+保持原有七个公开方法的行为不变。
+保持现有异常处理及日志安全规则。
+所有注释、docstring、异常信息使用法语。
 
-- 通过 SSHService 执行 podman image inspect。
-- 复用现有 _validateImage() 和 _parseJson()。
-- 校验 JSON 返回结构。
-- 返回单个镜像的信息字典。
-- 不记录完整 inspect 内容。
+本次只修改 podmanservice.py。
 
-3. getImageDigest(inspect_info: Dict[str, Any])
+不修改 SSHService、CI、Dockerfile 或其他文件。
+不实现 Registry 认证。
+不实现容器启动、停止或删除。
+不进行单元测试。
+不执行本地命令。
+不建立 SSH 连接。
+不执行 git commit 或 push。
 
-- 复用 inspectImage() 返回的结果。
-- 不重复执行 SSH 命令。
-- 分析 Podman 的 Digest、RepoDigests 和 Id 字段之间的区别。
-- 不将本地 Image ID 直接视为 Registry Digest。
-- 请根据字段可能缺失的情况提出合理的返回类型和异常处理方案。
-
-4. 扩展 _runPodman()
-
-- 增加可选 timeout 参数。
-- 将 timeout 传递给 SSHService.execute()。
-- 保持已有七个公开方法的行为不变。
-- 保留现有 SSHConnectionError 和 SSHTimeoutError 传播机制。
-- SSHCommandError 继续转换为 PodmanError。
-
-通用要求：
-- 保持现有项目代码风格。
-- 注释、docstring、异常消息和日志使用法语。
-- 使用现有 Logger。
-- 不引入第三方依赖。
-- 不直接使用 subprocess。
-- 不修改 SSHService。
-- 不修改 GitLab CI、Dockerfile 或其他文件。
-- 不开发容器启动、停止、删除等功能。
-- 不开发 Vault 或 Artifactory 认证功能。
-- 暂不进行单元测试。
-- 不执行任何本地命令或远程命令。
-
-请先提供：
-1. 设计方案及方法签名。
-2. 建议修改的完整 diff。
-3. 每个方法的返回值和异常处理逻辑。
-4. 需要在真实 VM 上确认的兼容性问题。
-5. 你认为可以简化或暂时不需要开发的部分。
-
-暂时不要写入文件，等待我确认。
+修改完成后展示最终 diff、修改说明及待验证事项。
