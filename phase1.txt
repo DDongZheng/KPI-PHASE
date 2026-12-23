@@ -1,26 +1,141 @@
-DEV-1331 阶段 8.3 已完成 runContainer() 的开发。
+现在进入 DEV-1331 阶段 8.4：
+容器启动后的部署状态检查（Vérification du déploiement）。
 
-请修改 .gitlab-ci.yml：
+当前进展：
 
-1. 将 CLI_IMAGE 更新为以下最新测试镜像地址：
+- SSHService 已完成初步开发。
+- PodmanService 已实现十一个公开方法。
+- runContainer() 后台启动容器并返回完整容器 ID。
+- CLI Image 构建及 CI 模块导入和方法检查均已通过。
+- 尚未获得真实 SSH 权限。
+- 暂不进行单元测试。
 
-[粘贴新的完整镜像地址]
+一、已确认的业务需求
 
-2. 在现有 check_cli_services Job 中新增
-   PodmanService.runContainer 的 callable 检查。
+1. 部署时立即启动 Batch 容器。
+2. runContainer() 成功返回后等待 7 秒。
+3. 7 秒后检查一次容器状态。
+4. 无需等待 Batch 最终执行结束。
+5. 不进行自动重试。
+6. 不进行回滚。
 
-3. 保留已有的十个公开方法检查、
-   文件存在性检查、模块导入及来源路径检查。
+二、现有项目结构分析
 
-4. 最终应检查 PodmanService 的十一个公开方法。
+请先阅读：
 
-5. 保留其他所有 Job、rules 和 inputs。
+- src/services/sshservice.py
+- src/services/podmanservice.py
+- src/utils/logger.py
+- 现有 CLI 命令及部署相关代码
+- 现有 services 目录结构和异常处理方式
 
-不实例化 Service。
+分析项目中是否已有适合复用的部署编排结构。
+
+如果没有，评估新增以下文件是否合理：
+
+src/services/deploymentservice.py
+
+建议类名：
+
+DeploymentService
+
+如果该名称过于通用或者与已有功能冲突，
+可以考虑 SoCloudDeploymentService。
+
+请优先遵循项目现有架构，避免过度设计。
+
+三、本阶段建议实现的方法
+
+checkDeployment(self, container_id: str) -> None
+
+建议通过构造函数注入已有的 PodmanService 实例。
+
+业务逻辑：
+
+1. 校验传入的完整容器 ID。
+2. 使用 time.sleep() 等待 7 秒。
+3. 等待时间定义为模块级常量。
+4. 使用 PodmanService.inspectContainer(container_id)
+   获取本次启动的容器信息。
+5. 使用 getContainerStatus(inspect_info) 获取状态。
+6. 仅在容器状态为 exited 时，
+   使用 getContainerExitCode(inspect_info) 获取退出码。
+
+整个检查过程只执行一次远程 inspect，
+复用同一份 inspect_info。
+
+请确认现有 inspectContainer() 能否直接接受
+runContainer() 返回的完整容器 ID。
+
+四、部署结果判断
+
+- running：
+  部署成功，记录容器正在运行。
+
+- exited 且 ExitCode = 0：
+  部署成功，记录 Batch 已正常结束。
+
+- exited 且 ExitCode != 0：
+  部署失败，抛出 DeploymentError。
+
+- created、paused、restarting 或其他未知状态：
+  部署失败，抛出 DeploymentError。
+
+- 无法获取状态、JSON 结构异常：
+  不允许返回成功。
+
+五、异常处理
+
+- 分析是否需要新增 DeploymentError(Exception)。
+- SSHConnectionError 和 SSHTimeoutError 原样向上传播。
+- 分析 PodmanError 是否应该直接传播，
+  或在部署层转换为 DeploymentError。
+- 不捕获无关异常。
+- 不使用 sys.exit()。
+- 不自动重试。
+- 不重新启动容器。
+
+六、日志要求
+
+- 使用项目现有 Logger。
+- 使用法语日志、异常消息、注释和 docstring。
+- 区分部署成功与 Batch 最终业务执行成功。
+- 不记录完整 inspect JSON。
+- 不记录 stdout、stderr 或敏感数据。
+
+七、本阶段暂不实现
+
+- 完整 deploy() 方法。
+- 镜像拉取及容器启动的流程编排。
+- 已有容器删除或替换。
+- Registry 认证。
+- Vault 集成。
+- CLI 命令注册。
+- NAS 挂载。
+- 环境变量传递。
+- 健康检查轮询。
+- Batch 执行结束等待。
+
+八、请先提供
+
+1. 现有项目架构分析。
+2. 是否有必要新增 DeploymentService 及理由。
+3. 推荐的文件位置、类名和方法签名。
+4. 建议的完整代码。
+5. 与 PodmanService 的调用关系。
+6. 部署状态判断表。
+7. 异常传播机制。
+8. 可以简化或避免的重复代码。
+9. 需要在真实 VM 上确认的事项。
+
+请使用中文进行分析和解释。
+
+暂时不要写入任何文件。
+
+严格禁止使用终端执行任何命令，
+包括只读命令 grep、cat、git diff、git status 等。
+仅通过 IDE 的文件读取和代码分析能力进行分析。
+
 不建立 SSH 连接。
-不实际执行任何 Podman 命令。
 不进行单元测试。
-
-只通过编辑器修改文件并展示 diff。
-禁止使用终端，包括 grep、git diff 等只读命令。
-不要 commit 或 push。
+不 commit 或 push。
