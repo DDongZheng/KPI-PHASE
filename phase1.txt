@@ -1,110 +1,26 @@
-确认整体设计方案，请按照以下调整直接写入
-src/services/podmanservice.py。
+DEV-1331 阶段 8.3 已完成 runContainer() 的开发。
 
-1. 统一部署镜像引用校验
+请修改 .gitlab-ci.yml：
 
-本项目的 Application Image 来自 Artifactory，
-pullImage() 和 runContainer() 将使用同一个完整镜像引用。
+1. 将 CLI_IMAGE 更新为以下最新测试镜像地址：
 
-即使 runContainer() 使用 --pull=never，
-仍然要求完整 Registry 和明确的 Tag 或 Digest。
+[粘贴新的完整镜像地址]
 
-因此：
+2. 在现有 check_cli_services Job 中新增
+   PodmanService.runContainer 的 callable 检查。
 
-- 将 _validatePullReference() 重命名为
-  _validateImageReference()。
-- pullImage() 和 runContainer() 共用该方法。
-- 保持原有严格校验规则。
-- 将其中仅针对 pull 的异常消息和注释调整为通用描述。
-- 不新增 _hasTagOrDigest()。
-- 保留原有 _validateImage()，
-  供 imageExists() 和 inspectImage() 使用。
-- 检查并更新所有旧方法名的引用。
+3. 保留已有的十个公开方法检查、
+   文件存在性检查、模块导入及来源路径检查。
 
-2. runContainer()
+4. 最终应检查 PodmanService 的十一个公开方法。
 
-保留以下签名：
+5. 保留其他所有 Job、rules 和 inputs。
 
-def runContainer(
-    self,
-    image: str,
-    container_name: str
-) -> str:
+不实例化 Service。
+不建立 SSH 连接。
+不实际执行任何 Podman 命令。
+不进行单元测试。
 
-通过 _runPodman() 执行以下参数列表：
-
-[
-    "run",
-    "-d",
-    "--pull=never",
-    "--name",
-    name,
-    "--",
-    reference
-]
-
-要求：
-
-- 使用 _validateImageReference() 校验镜像。
-- 使用已有 _validateName() 和
-  CONTAINER_NAME_PATTERN 校验容器名称。
-- 不调用 containerExists() 进行预检查。
-- 不调用 imageExists() 进行预检查。
-- 不额外增加 timeout 参数。
-- 不自动重试。
-- 不使用 --replace、--rm、--restart。
-- 不使用 sudo。
-- 不传递额外的容器命令或用户自定义参数。
-
-3. 容器 ID
-
-保留 CONTAINER_ID_PATTERN。
-
-使用 stdout.strip() 和 fullmatch()，
-校验返回值为完整的 64 位小写十六进制容器 ID。
-
-校验失败时抛出 PodmanError，
-提示远程容器可能已经创建。
-
-成功时返回 container_id。
-
-4. 异常处理
-
-SSHService 已经处理并记录超时异常。
-
-无需在 runContainer() 中重复捕获 SSHTimeoutError
-并记录相同的日志。
-
-直接复用 _runPodman() 原有异常处理机制。
-
-SSHConnectionError 和 SSHTimeoutError 原样向上传播。
-
-通过法语 docstring 或注释说明：
-SSH 超时或连接中断后，远程容器可能已经创建或启动，
-调用方不得自动重新执行启动命令。
-
-5. 日志
-
-保留必要的操作日志。
-
-不得记录完整命令、镜像认证信息、stdout 或 stderr。
-
-启动命令成功的日志不得表述为最终部署成功，
-因为容器运行状态仍需后续检查。
-
-6. 其他要求
-
-- 更新 PodmanService 类的法语 docstring。
-- 保持已有十个公开方法的行为不变。
-- 保持现有代码风格。
-- 不引入第三方依赖。
-- 不实现健康检查或部署结果判断。
-- 不实现容器停止、删除或替换。
-- 不修改其他文件。
-- 不进行单元测试。
-- 不执行本地或远程命令。
-- 不建立 SSH 连接。
-- 不执行 commit 或 push。
-
-请直接写入文件，并展示最终 diff、
-修改说明及需要在真实 VM 上确认的事项。
+只通过编辑器修改文件并展示 diff。
+禁止使用终端，包括 grep、git diff 等只读命令。
+不要 commit 或 push。
