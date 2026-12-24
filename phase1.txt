@@ -1,38 +1,163 @@
-## Diagramme de séquence du déploiement
+现在进入 DEV-1331 阶段 9.1：
+完整容器部署流程编排（Orchestration du déploiement）。
 
-```mermaid
-sequenceDiagram
-    participant CLI as Python CLI
-    participant D as ContainerDeploymentService
-    participant P as PodmanService
-    participant S as SSHService
-    participant V as SoCloud VM
+当前开发分支：
+feat/DEV-1331-socloud-container-deployment
 
-    CLI->>D: deploy(image, container_name)
+目前已经完成：
 
-    D->>P: pullImage(image)
-    P->>S: execute()
-    S->>V: podman pull
-    V-->>S: Résultat du téléchargement
-    S-->>P: Résultat de la commande
-    P-->>D: Image téléchargée
+1. SSHService
+   - 通过 OpenSSH + subprocess 执行远程命令。
 
-    D->>P: runContainer(image, container_name)
-    P->>S: execute()
-    S->>V: podman run
-    V-->>S: ID du conteneur
-    S-->>P: Résultat de la commande
-    P-->>D: ID du conteneur
+2. PodmanService
+   - 已实现十一个公开方法。
+   - 包含 pullImage()、runContainer()、
+     inspectContainer() 等功能。
 
-    D->>D: Attente de 30 secondes
+3. ContainerDeploymentService
+   - 已实现 checkDeployment(container_id)。
+   - 等待 30 秒后检查容器状态。
+   - running 或 exited 且 ExitCode = 0 时成功。
+   - 其他情况抛出异常。
 
-    D->>P: inspectContainer(container_id)
-    P->>S: execute()
-    S->>V: podman inspect
-    V-->>S: Informations du conteneur
-    S-->>P: Résultat de la commande
-    P-->>D: inspect_info
+以上三个 Service 已成功打包进 CLI Image，
+并通过 GitLab CI 的模块导入及方法可调用性验证。
+尚未进行真实 SSH 环境的功能验证。
 
-    D->>D: Évaluation du résultat du déploiement
-    D-->>CLI: Retour normal ou levée d'une exception
-```
+一、最新项目决策
+
+根据项目负责人对 MVP 的要求，
+现阶段优先实现最简单、完整的部署流程。
+
+暂缓此前讨论的以下功能：
+
+- 已有容器预检查。
+- 管理标签 Labels。
+- 自动停止或删除已有容器。
+- 容器替换。
+- 重复部署策略。
+- 幂等性管理。
+- 自动重试。
+- 自动回滚。
+- 并发部署管理。
+
+如果存在同名容器，由 Podman 自身处理名称冲突，
+部署失败后通过现有异常机制向上传播。
+
+二、开发任务
+
+请先阅读：
+
+- src/services/sshservice.py
+- src/services/podmanservice.py
+- src/services/containerdeploymentservice.py
+- src/utils/logger.py
+
+仅修改：
+
+src/services/containerdeploymentservice.py
+
+在现有 ContainerDeploymentService 类中新增：
+
+def deploy(
+    self,
+    image: str,
+    container_name: str
+) -> None:
+
+三、执行流程
+
+严格按照以下顺序执行：
+
+1. 调用 self.podman.pullImage(image)。
+
+2. 镜像拉取成功后，调用：
+   self.podman.runContainer(image, container_name)。
+
+3. 保存 runContainer() 返回的完整容器 ID。
+
+4. 调用 self.checkDeployment(container_id)。
+
+5. 检查成功后正常返回。
+
+任意一步失败，立即终止后续流程并向上传播异常。
+
+四、实现要求
+
+- 复用现有方法及其参数校验机制。
+- 不重复实现镜像名称或容器 ID 校验逻辑。
+- 不直接调用 SSHService.execute()。
+- 不直接调用 subprocess。
+- 不直接调用 PodmanService 的私有方法。
+- 不调用 imageExists()。
+- 不调用 containerExists()。
+- 不额外执行 inspectContainer()。
+- 不重复调用 time.sleep()。
+- 不修改 checkDeployment() 的现有实现。
+- 保留 pullImage() 默认的 300 秒超时。
+- 不新增不必要的方法、类或配置参数。
+
+五、异常处理
+
+- pullImage() 或 runContainer() 抛出的 PodmanError，
+  转换为 DeploymentError，并提供清晰的法语错误信息，
+  区分镜像拉取失败和容器启动失败。
+
+- SSHConnectionError 和 SSHTimeoutError 原样向上传播。
+
+- checkDeployment() 抛出的 DeploymentError
+  直接向上传播，不重复包装。
+
+- 不捕获通用 Exception。
+- 不使用 sys.exit()。
+- 不自动重新执行失败的部署操作。
+- 不在 finally 中删除或停止容器。
+
+六、日志要求
+
+- 使用项目现有 Logger。
+- 使用法语日志、注释和 docstring。
+- 日志能够反映当前部署步骤。
+- 优先复用现有 Service 已经输出的日志，
+  避免重复输出。
+- 仅在 checkDeployment() 成功后记录部署成功。
+- 不将部署成功表述为 Batch 最终业务执行成功。
+- 不输出完整命令、敏感参数、stdout、stderr
+  或完整 inspect JSON。
+
+七、本次开发范围
+
+- 不修改 SSHService。
+- 不修改 PodmanService。
+- 不修改 Dockerfile。
+- 不修改 GitLab CI 配置。
+- 不修改 requirements.txt。
+- 不集成 Click 命令。
+- 不集成 Vault。
+- 不实现 Registry 登录。
+- 不实现 NAS 挂载。
+- 不新增第三方依赖。
+- 暂不进行单元测试。
+
+八、输出要求
+
+请先提供：
+
+1. 对现有方法签名及兼容性的分析。
+2. 建议修改的完整 diff。
+3. deploy() 方法完整代码。
+4. 正常执行流程。
+5. 不同阶段失败时的异常传播方式。
+6. 实际远程 SSH 调用次数。
+7. 当前 MVP 的功能限制。
+
+保持实现简单，避免过度设计。
+
+使用中文回答。
+
+本轮暂时不写入文件。
+仅通过 IDE 的文件读取能力分析源码。
+严格禁止使用终端执行任何命令，包括只读命令。
+不建立 SSH 连接。
+不执行本地测试。
+不进行 Git commit 或 push。
