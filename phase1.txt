@@ -1,0 +1,38 @@
+## Diagramme de séquence du déploiement
+
+```mermaid
+sequenceDiagram
+    participant CLI as Python CLI
+    participant D as ContainerDeploymentService
+    participant P as PodmanService
+    participant S as SSHService
+    participant V as SoCloud VM
+
+    CLI->>D: deploy(image, container_name)
+
+    D->>P: pullImage(image)
+    P->>S: execute()
+    S->>V: podman pull
+    V-->>S: Résultat du téléchargement
+    S-->>P: Résultat de la commande
+    P-->>D: Image téléchargée
+
+    D->>P: runContainer(image, container_name)
+    P->>S: execute()
+    S->>V: podman run
+    V-->>S: ID du conteneur
+    S-->>P: Résultat de la commande
+    P-->>D: ID du conteneur
+
+    D->>D: Attente de 30 secondes
+
+    D->>P: inspectContainer(container_id)
+    P->>S: execute()
+    S->>V: podman inspect
+    V-->>S: Informations du conteneur
+    S-->>P: Résultat de la commande
+    P-->>D: inspect_info
+
+    D->>D: Évaluation du résultat du déploiement
+    D-->>CLI: Retour normal ou levée d'une exception
+```
